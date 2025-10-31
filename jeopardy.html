@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ultimate Custom Jeopardy</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background: #001f3f;
+    color: white;
+    text-align: center;
+  }
+  h1 { margin-bottom: 10px; }
+  #setup {
+    margin: 20px auto;
+    background: #003366;
+    padding: 20px;
+    border-radius: 8px;
+    width: 80%;
+  }
+  input, textarea {
+    margin: 5px;
+    padding: 5px;
+  }
+  button {
+    padding: 7px 15px;
+    margin: 10px;
+    cursor: pointer;
+  }
+  .team, .category-input { margin: 10px; }
+  #board {
+    margin: auto;
+    border-collapse: collapse;
+    width: 90%;
+  }
+  th, td {
+    border: 2px solid white;
+    padding: 20px;
+    width: 14%;
+    text-align: center;
+  }
+  th {
+    background: #0074D9;
+    font-size: 1.1em;
+  }
+  td {
+    background: #004080;
+    cursor: pointer;
+    font-size: 1em;
+    height: 100px;
+    vertical-align: middle;
+  }
+  td.revealed {
+    background: #00264d;
+    color: #FFD700;
+    font-style: italic;
+  }
+  td.special {
+    background: #8B0000;
+  }
+  td.negative {
+    background: #550000;
+  }
+  .scoreboard {
+    margin: 15px;
+  }
+  .team-display {
+    display: inline-block;
+    margin: 0 20px;
+    font-size: 1.1em;
+  }
+  .answer {
+    display: none;
+    color: #7CFC00;
+    font-weight: bold;
+    margin-top: 5px;
+  }
+</style>
+</head>
+<body>
+
+<h1>🎯 Ultimate Custom Jeopardy Game</h1>
+
+<div id="setup">
+  <h2>🛠️ Game Setup</h2>
+  <label>Number of Teams:</label>
+  <input type="number" id="numTeams" min="1" max="6" value="2">
+  <button onclick="createTeamInputs()">Set Teams</button>
+  <div id="teamInputs"></div>
+
+  <label>Number of Categories:</label>
+  <input type="number" id="numCategories" min="1" max="6" value="5">
+  <button onclick="createCategoryInputs()">Set Categories</button>
+  <div id="categoryInputs"></div>
+
+  <button onclick="startGame()">🚀 Start Game</button>
+</div>
+
+<div id="game" style="display:none;">
+  <div class="scoreboard" id="scoreboard"></div>
+  <table id="board"></table>
+</div>
+
+<script>
+let teams = [];
+let scores = {};
+let categories = {};
+let lastPoints = 0;
+
+function createTeamInputs() {
+  const num = parseInt(document.getElementById("numTeams").value);
+  const container = document.getElementById("teamInputs");
+  container.innerHTML = "";
+  for (let i = 0; i < num; i++) {
+    container.innerHTML += `<div class="team"><label>Team ${i+1} Name:</label>
+    <input type="text" id="teamName${i}" placeholder="Team ${i+1}"></div>`;
+  }
+}
+
+function createCategoryInputs() {
+  const num = parseInt(document.getElementById("numCategories").value);
+  const container = document.getElementById("categoryInputs");
+  container.innerHTML = "";
+  for (let i = 0; i < num; i++) {
+    container.innerHTML += `
+      <div class="category-input">
+        <h3>Category ${i+1}</h3>
+        <input type="text" id="catName${i}" placeholder="Category Name">
+        <br>Enter 5 Questions & Answers (use " | " to separate question and answer)<br>
+        ${Array.from({length:5},(_,j)=>`<textarea id="q${i}-${j}" rows="2" cols="50" placeholder="Question ${j+1} | Answer ${j+1}"></textarea><br>`).join('')}
+      </div>`;
+  }
+}
+
+function startGame() {
+  // Gather team info
+  teams = [];
+  const numTeams = parseInt(document.getElementById("numTeams").value);
+  for (let i = 0; i < numTeams; i++) {
+    let name = document.getElementById(`teamName${i}`)?.value || `Team ${i+1}`;
+    teams.push(name);
+    scores[name] = 0;
+  }
+
+  // Gather category info
+  categories = {};
+  const numCategories = parseInt(document.getElementById("numCategories").value);
+  for (let i = 0; i < numCategories; i++) {
+    let catName = document.getElementById(`catName${i}`).value || `Category ${i+1}`;
+    categories[catName] = [];
+    for (let j = 0; j < 5; j++) {
+      const input = document.getElementById(`q${i}-${j}`).value;
+      if (input.includes("|")) {
+        const [q,a] = input.split("|").map(x => x.trim());
+        categories[catName].push([q,a]);
+      } else {
+        categories[catName].push([`Question ${j+1}`, "Answer"]);
+      }
+    }
+  }
+
+  document.getElementById("setup").style.display = "none";
+  document.getElementById("game").style.display = "block";
+
+  buildScoreboard();
+  buildBoard();
+}
+
+function buildScoreboard() {
+  const board = document.getElementById("scoreboard");
+  board.innerHTML = "";
+  teams.forEach(team => {
+    board.innerHTML += `
+      <div class="team-display">
+        <strong>${team}:</strong> <span id="score-${team}">0</span>
+        <br>
+        <button onclick="addScore('${team}')">+ Add</button>
+        <button onclick="subtractScore('${team}')">− Subtract</button>
+      </div>
+    `;
+  });
+}
+
+function buildBoard() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+
+  // Header row
+  const headerRow = document.createElement("tr");
+  Object.keys(categories).forEach(cat => {
+    const th = document.createElement("th");
+    th.textContent = cat;
+    headerRow.appendChild(th);
+  });
+  board.appendChild(headerRow);
+
+  const basePoints = [10,20,30,40,50];
+  for (let i = 0; i < 5; i++) {
+    const row = document.createElement("tr");
+    Object.keys(categories).forEach(cat => {
+      const cell = document.createElement("td");
+
+      // Randomly determine if this is negative or special
+      let value = basePoints[i];
+      const negative = Math.random() < 0.15; // 15% chance negative
+      const special = Math.random() < 0.15;  // 15% chance special
+
+      if (negative) value *= -1;
+      cell.dataset.negative = negative;
+      cell.dataset.special = special;
+
+      if (special) {
+        cell.textContent = "★";
+        cell.classList.add("special");
+      } else {
+        cell.textContent = value > 0 ? value : value.toString();
+        if (negative) cell.classList.add("negative");
+      }
+
+      cell.onclick = () => reveal(cell, cat, i, value, special);
+      row.appendChild(cell);
+    });
+    board.appendChild(row);
+  }
+}
+
+function reveal(cell, cat, index, value, special) {
+  if (cell.classList.contains("revealed")) return;
+
+  const [q,a] = categories[cat][index];
+  lastPoints = value;
+
+  cell.classList.add("revealed");
+
+  if (special) {
+    cell.innerHTML = `
+      <div><strong>🔥 SPECIAL CHALLENGE! 🔥</strong></div>
+      <div>${q}</div>
+      <button onclick="toggleAnswer(this)">Show Answer</button>
+      <div class="answer">💡 ${a}</div>
+    `;
+    // Double the points for special challenge
+    lastPoints *= 2;
+  } else {
+    cell.innerHTML = `
+      <div><strong>${q}</strong></div>
+      <button onclick="toggleAnswer(this)">Show Answer</button>
+      <div class="answer">💡 ${a}</div>
+    `;
+  }
+}
+
+function toggleAnswer(btn) {
+  const ans = btn.nextElementSibling;
+  if (ans.style.display === "block") {
+    ans.style.display = "none";
+    btn.textContent = "Show Answer";
+  } else {
+    ans.style.display = "block";
+    btn.textContent = "Hide Answer";
+  }
+}
+
+function addScore(team) {
+  scores[team] += lastPoints;
+  updateScores();
+}
+
+function subtractScore(team) {
+  scores[team] -= lastPoints;
+  updateScores();
+}
+
+function updateScores() {
+  teams.forEach(t => {
+    document.getElementById(`score-${t}`).textContent = scores[t];
+  });
+}
+</script>
+
+</body>
+</html>
